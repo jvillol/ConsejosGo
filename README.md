@@ -19,9 +19,14 @@ Aplicación web interactiva para **Pokémon GO** que gestiona tu **Caja de Poké
   - **Explicación Matemática del Resultado (¿Por qué Ganas o Pierdes?)**:
     - **Por qué en Daño y Reloj**: Compara el **DPS Mínimo Exigido** por el jefe (`HP / Tiempo`) frente al **DPS Real de tu Grupo**, calcula el segundo exacto en que cae el jefe (o cuántos PS le quedan al agotarse el reloj) y desglosa qué porcentaje de tu daño proviene de Ataques Rápidos vs Cargados / Fases Max.
     - **Por qué en Aguante y Supervivencia**: Calcula cuántos PS quita el jefe por cada Ataque Rápido y Cargado a tu equipo, cuántos ataques cargados soporta cada Pokémon antes de debilitarse, cuántos segundos totales aguanta tu alineación en pie y cuántas bajas/re-entradas al lobby sufrirás (o si pierdes por caída de tus 3 Pokémon en Dinamax/Gigamax donde no hay re-lobby).
-  - **Asesor Inteligente de Mejora de tu Caja**:
-    - Recomienda **qué Pokémon de tu caja subir de nivel** (a Nv. 40 sin XL o Nv. 50) mostrando cuántos PC, `+DPS/s`, `+TDO` y `+% de vida del jefe` ganarás (detectando también joyas ocultas a nivel bajo en tu caja), con botón de 1 clic para actualizarlos.
-    - Recomienda **cambios de Ataque Rápido o Cargado con MT** y **mejoras de Nivel de Ataque Max (Nv. 1/2 ➔ Nv. 3)** cuantificando la ganancia exacta de daño.
+  - **Asesor Inteligente de Mejora de tu Caja (con Costes Reales)**:
+    - Recomienda **qué Pokémon de tu caja subir de nivel** (a Nv. 40 sin XL o Nv. 50) mostrando cuántos PC, `+DPS/s`, `+TDO`, `+% de vida del jefe` y el **coste exacto de Polvo Estelar, Caramelos y Caramelos XL** (incluyendo sobrecoste Oscuro `x1.2`), con botón de 1 clic para actualizarlos.
+    - Recomienda **cambios de Ataque Rápido o Cargado con MT** avisando cuándo un movimiento requiere **MT Élite (Legado/Evento ✨)** frente a **MT Normal**, y **mejoras de Nivel de Ataque Max** con su coste en **Partículas Max**.
+  - **Utilidades Directas en Sala y Captura (v3.0)**:
+    - **🎯 Tabla de PC de Captura 100% IV (Hundo)**: Muestra el rango `10/10/10 – 15/15/15` a **Nivel 20** y **Nivel 25 con Clima** (resolviendo automáticamente la forma base al derrotar Megas/Primigenios y fijando Nivel 20 en Nodos Dinamax/Gigamax).
+    - **🔎 Generador de Cadenas de Búsqueda para Pokémon GO**: Copia en 1 clic la cadena de números Pokédex de tu equipo ideal o un filtro de ataques eficaces (`@1,@2,@3`) para pegarlo directamente en la sala del juego.
+    - **🌟 Ranking Global de Mejores Counters del Juego**: Compara los mejores atacantes Raid/Mega o los mejores Rematadores + Tanques Max (`0.5s`) existentes hoy en Pokémon GO contra el jefe actual, indicando cuáles tienes ya en caja y permitiendo añadirlos en 1 clic.
+    - **📄 Duplicado en 1 Clic y PWA Offline (`manifest.json` + `sw.js`)**: Clona Pokémon repetidos al instante e instala la web en la pantalla de inicio del móvil para usarla incluso sin cobertura durante incursiones presenciales.
   - **4 Modalidades PvE con Reglas y Capacidades Oficiales**:
     - **⚔️ Raids (Nv. 1, 3, 5, Oscuras, Élite)**: **6 Pokémon/jugador** (máx. 1 Mega/Primigenio por equipo, permite re-lobby) · **Sala máx. 20 jugadores**.
     - **🧬 Mega Raids (Mega y Mega Legendaria / Primigenia)**: **6 Pokémon/jugador** (máx. 1 Mega/Primigenio por equipo, permite re-lobby) · **Sala máx. 20 jugadores**.

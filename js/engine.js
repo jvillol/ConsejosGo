@@ -72,6 +72,29 @@
       db.chargedMoves[bossPokemon.chargedMoves[0]] ||
       Object.values(db.chargedMoves)[0];
 
+    // En Mega Incursiones / Primigenias se captura la forma base (no Mega)
+    let catchSpecies = bossPokemon;
+    if (bossPokemon.isMega || bossPokemon.id.includes("_mega") || bossPokemon.id.includes("_primal")) {
+      const baseCandidate = db.pokemon.find(
+        (p) => p.dex === bossPokemon.dex && !p.isMega && !p.bossOnly && !p.id.includes("_mega") && !p.id.includes("_primal")
+      );
+      if (baseCandidate) {
+        catchSpecies = baseCandidate;
+      }
+    }
+
+    const catchRange =
+      global.PokeBoxManager && global.PokeBoxManager.getCatchCPRange
+        ? global.PokeBoxManager.getCatchCPRange(catchSpecies)
+        : { lv20Min: 10, lv20Max: 10, lv25Min: 10, lv25Max: 10 };
+
+    const catchCP = {
+      ...catchRange,
+      catchSpeciesName: catchSpecies.name.replace(/\s*\(.*?\)\s*/g, "").replace(/\s+(Dinamax|Gigamax)$/i, "").trim(),
+      isCatchable: !bossPokemon.bossOnly,
+      allowsWeatherBoostCatch: battleMode.category !== "max"
+    };
+
     return {
       species: bossPokemon,
       battleMode,
@@ -81,6 +104,7 @@
       timeLimitSec: battleMode.timeLimitSec || 300,
       fastMove,
       chargedMove,
+      catchCP,
       weaknesses: analyzeBossWeaknesses(bossPokemon.types)
     };
   }
@@ -714,11 +738,15 @@
         if (dpsGain >= 0.5 || pctGain >= 4) {
           const newFastObj = db.fastMoves[bestFastId];
           const newChargedObj = db.chargedMoves[bestChargedId];
+          const requiresEliteTM = Boolean(
+            (newFastObj && newFastObj.isSignature) || (newChargedObj && newChargedObj.isSignature)
+          );
           moveChangeAdvices.push({
             uid: entry.uid,
             nickname: entry.nickname,
             dex: species.dex,
             isStarter,
+            requiresEliteTM,
             currentFastName: entry.fastMoveObj.name,
             currentChargedName: entry.chargedMoveObj.name,
             recommendedFastId: bestFastId,
@@ -781,16 +809,22 @@
             isStarter || leveledEval.score >= lowestTeamStarterScore * 0.92;
 
           if (qualifiesAsStarterOrGem && (dpsGain >= 0.8 || tdoGain >= 60)) {
+            const cost =
+              global.PokeBoxManager && global.PokeBoxManager.estimatePowerUpCost
+                ? global.PokeBoxManager.estimatePowerUpCost(entry.level, targetLevel, entry.isShadow)
+                : { stardust: 0, candy: 0, candyXL: 0 };
             const adviceItem = {
               uid: entry.uid,
               nickname: entry.nickname,
               dex: species.dex,
               isStarter,
+              isShadow: entry.isShadow,
               isBenchGem: !isStarter && leveledEval.score >= lowestTeamStarterScore,
               currentLevel: entry.level,
               currentCP: entry.cp,
               targetLevel,
               targetCP,
+              cost,
               oldDPS: currentEval.dps,
               newDPS: leveledEval.dps,
               dpsGain,
@@ -832,6 +866,7 @@
           const burstGain = maxLv3Eval.totalMaxBurstDamage - currentEval.totalMaxBurstDamage;
           const dpsGain = Math.round((maxLv3Eval.dps - currentEval.dps) * 10) / 10;
           if (burstGain > 0) {
+            const maxParticleCost = entry.maxMoveInfo.atkLevel <= 1 ? 1400 : 800;
             maxUpgradeAdvices.push({
               uid: entry.uid,
               nickname: entry.nickname,
@@ -840,6 +875,7 @@
               moveName: entry.maxMoveInfo.moveName,
               currentAtkLevel: entry.maxMoveInfo.atkLevel,
               targetAtkLevel: 3,
+              maxParticleCost,
               oldBurst: currentEval.totalMaxBurstDamage,
               newBurst: maxLv3Eval.totalMaxBurstDamage,
               burstGain,
@@ -862,6 +898,217 @@
       moveChangeAdvices: moveChangeAdvices.slice(0, 5),
       maxUpgradeAdvices: maxUpgradeAdvices.slice(0, 4),
       benchGems: benchGems.slice(0, 3)
+    };
+  }
+
+  // ============================================================================
+  // RANKING GLOBAL DE COUNTERS META CONTRA EL JEFE ACTUAL (Con caché en memoria)
+  // ============================================================================
+  let _lastMetaCacheKey = "";
+  let _lastMetaCacheResult = null;
+
+  function computeGlobalMetaCounters(bossProfile, battleMode, conditions) {
+    const db = getDB();
+    const cacheKey = [
+      bossProfile.species.id,
+      battleMode.id,
+      bossProfile.fastMove.id,
+      bossProfile.chargedMove.id,
+      conditions.friendship || "none",
+      Boolean(conditions.partyPowerEnabled),
+      conditions.partySize || 2,
+      conditions.megaBonus || "none",
+      Boolean(conditions.weatherBoost)
+    ].join("|");
+
+    if (_lastMetaCacheKey === cacheKey && _lastMetaCacheResult) {
+      return _lastMetaCacheResult;
+    }
+
+    if (battleMode.category === "max") {
+      const attackerCandidates = [];
+      const tankCandidates = [];
+      const seenDexForTanks = new Set();
+
+      for (const sp of db.pokemon) {
+        if (sp.bossOnly || isMegaOrPrimalSpecies(sp) || !sp.maxCapable) continue;
+        let bestAtkEval = null;
+        let bestTankEval = null;
+
+        for (const fId of sp.fastMoves || []) {
+          const cId = (sp.chargedMoves && sp.chargedMoves[0]) || "";
+          const enriched = global.PokeBoxManager.enrichBoxPokemon({
+            pokemonId: sp.id,
+            ivAtk: 15,
+            ivDef: 15,
+            ivSta: 15,
+            level: 40,
+            levelPreset: "no_xl",
+            fastMove: fId,
+            chargedMove: cId,
+            isShadow: false,
+            maxClass: sp.maxForm || "dynamax",
+            maxAttackLevel: 3,
+            maxGuardLevel: 3,
+            maxSpiritLevel: 3
+          });
+          if (!enriched) continue;
+          const ev = evaluateMaxPokemon(enriched, bossProfile, conditions);
+          if (!bestAtkEval || ev.maxAttackerScore > bestAtkEval.maxAttackerScore) {
+            bestAtkEval = ev;
+          }
+          if (!bestTankEval || ev.tankScore > bestTankEval.tankScore) {
+            bestTankEval = ev;
+          }
+        }
+
+        if (bestAtkEval) attackerCandidates.push(bestAtkEval);
+        if (bestTankEval && !seenDexForTanks.has(sp.dex)) {
+          seenDexForTanks.add(sp.dex);
+          tankCandidates.push(bestTankEval);
+        }
+      }
+
+      attackerCandidates.sort((a, b) => b.maxAttackerScore - a.maxAttackerScore);
+      tankCandidates.sort((a, b) => b.tankScore - a.tankScore);
+
+      // Evitar duplicar exactamente el mismo dex (ej. si G-Max supera a D-Max, mostrar el mejor primero)
+      const uniqueAttackers = [];
+      const seenAtkDex = new Set();
+      for (const cand of attackerCandidates) {
+        if (seenAtkDex.has(cand.boxEntry.species.dex)) continue;
+        seenAtkDex.add(cand.boxEntry.species.dex);
+        uniqueAttackers.push(cand);
+        if (uniqueAttackers.length >= 4) break;
+      }
+
+      const result = {
+        modeCategory: "max",
+        topMaxAttackers: uniqueAttackers.map((ev) => ({
+          speciesId: ev.boxEntry.species.id,
+          name: ev.boxEntry.species.name,
+          dex: ev.boxEntry.species.dex,
+          maxClass: ev.maxInfo.maxClass,
+          moveName: ev.maxInfo.moveName,
+          fastName: ev.boxEntry.fastMoveObj.name,
+          fastSec: ev.fastDurationSec,
+          burstDamage: ev.totalMaxBurstDamage,
+          dps: ev.dps,
+          typeEff: ev.maxTypeEff
+        })),
+        topMaxTanks: tankCandidates.slice(0, 3).map((ev) => ({
+          speciesId: ev.boxEntry.species.id,
+          name: ev.boxEntry.species.name,
+          dex: ev.boxEntry.species.dex,
+          fastName: ev.boxEntry.fastMoveObj.name,
+          fastSec: ev.fastDurationSec,
+          survivalSec: ev.timeToFaintSec,
+          bossChargedEff: ev.bossChargedEff
+        }))
+      };
+      _lastMetaCacheKey = cacheKey;
+      _lastMetaCacheResult = result;
+      return result;
+    }
+
+    // Modo Raid / Mega Raid
+    const raidCandidates = [];
+    for (const sp of db.pokemon) {
+      if (sp.bossOnly) continue;
+      const shadowOptions = sp.canBeShadow ? [true, false] : [false];
+      let bestSpeciesEval = null;
+
+      for (const isSh of shadowOptions) {
+        for (const fId of sp.fastMoves || []) {
+          for (const cId of sp.chargedMoves || []) {
+            const enriched = global.PokeBoxManager.enrichBoxPokemon({
+              pokemonId: sp.id,
+              ivAtk: 15,
+              ivDef: 15,
+              ivSta: 15,
+              level: 40,
+              levelPreset: "no_xl",
+              fastMove: fId,
+              chargedMove: cId,
+              isShadow: isSh,
+              maxClass: "none"
+            });
+            if (!enriched) continue;
+            const ev = evaluateRaidPokemon(enriched, bossProfile, conditions);
+            if (!bestSpeciesEval || ev.score > bestSpeciesEval.score) {
+              bestSpeciesEval = ev;
+            }
+          }
+        }
+      }
+
+      if (bestSpeciesEval) {
+        raidCandidates.push(bestSpeciesEval);
+      }
+    }
+
+    raidCandidates.sort((a, b) => b.score - a.score);
+    const topMegas = [];
+    const topRegulars = [];
+    const seenRegularDex = new Set();
+
+    for (const ev of raidCandidates) {
+      const sp = ev.boxEntry.species;
+      if (isMegaOrPrimalSpecies(sp)) {
+        if (topMegas.length < 2) topMegas.push(ev);
+      } else if (!seenRegularDex.has(sp.dex) && topRegulars.length < 5) {
+        seenRegularDex.add(sp.dex);
+        topRegulars.push(ev);
+      }
+      if (topMegas.length >= 2 && topRegulars.length >= 5) break;
+    }
+
+    const combinedTop = [...topMegas.slice(0, 1), ...topRegulars].slice(0, 6);
+    const result = {
+      modeCategory: "raid",
+      topRaidCounters: combinedTop.map((ev) => ({
+        speciesId: ev.boxEntry.species.id,
+        name: ev.boxEntry.species.name,
+        dex: ev.boxEntry.species.dex,
+        isShadow: ev.boxEntry.isShadow,
+        isMega: isMegaOrPrimalSpecies(ev.boxEntry.species),
+        fastId: ev.boxEntry.fastMoveObj.id,
+        fastName: ev.boxEntry.fastMoveObj.name,
+        chargedId: ev.boxEntry.chargedMoveObj.id,
+        chargedName: ev.boxEntry.chargedMoveObj.name,
+        isEliteMove: Boolean(ev.boxEntry.chargedMoveObj.isSignature || ev.boxEntry.fastMoveObj.isSignature),
+        dps: ev.dps,
+        tdo: ev.tdo,
+        typeEff: ev.bestTypeEff
+      }))
+    };
+
+    _lastMetaCacheKey = cacheKey;
+    _lastMetaCacheResult = result;
+    return result;
+  }
+
+  function buildPogoSearchStrings(myTeam, bossProfile, battleMode) {
+    const teamDexSet = [...new Set((myTeam || []).map((t) => t.boxEntry.species.dex))];
+    const myTeamSearch = teamDexSet.length > 0 ? teamDexSet.join(",") : "";
+
+    const topWeakTypes = (bossProfile.weaknesses || [])
+      .slice(0, 3)
+      .map((w) => w.name.toLowerCase());
+
+    let counterTypesSearch = "";
+    if (topWeakTypes.length > 0) {
+      const fastClause = topWeakTypes.map((t) => `@1${t}`).join(",");
+      const chargedClause = topWeakTypes.map((t) => `@2${t},@3${t}`).join(",");
+      counterTypesSearch =
+        battleMode.category === "max"
+          ? `dinamax,gigamax&${fastClause}`
+          : `${fastClause}&${chargedClause}`;
+    }
+
+    return {
+      myTeamSearch,
+      counterTypesSearch
     };
   }
 
@@ -1116,6 +1363,10 @@
       conditions
     );
 
+    // 6. Ranking Global de Counters Meta + Cadenas de búsqueda para Pokémon GO
+    const globalMetaCounters = computeGlobalMetaCounters(bossProfile, battleMode, effectiveConditions);
+    const pogoSearchStrings = buildPogoSearchStrings(myTeam, bossProfile, battleMode);
+
     // Frase directa y clara
     let directRecommendation = "";
     const totalCurrentPlayers = 1 + activeFriendsCount + totalRandomCount;
@@ -1224,6 +1475,8 @@
       },
       combatDiagnostics,
       boxUpgradeAdvice,
+      globalMetaCounters,
+      pogoSearchStrings,
       directRecommendation
     };
   }
@@ -1237,6 +1490,8 @@
     selectOptimalTeam,
     computeTeamDamage,
     analyzeBoxRecommendations,
+    computeGlobalMetaCounters,
+    buildPogoSearchStrings,
     calculateBattlePlan
   };
 })(typeof window !== "undefined" ? window : globalThis);

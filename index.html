@@ -3,7 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
-  <title>PokéRaid & Max Optimizer | Calculadora PvE, Dinamax y Gigamax</title>
+  <meta name="theme-color" content="#090d16" />
+  <meta name="description" content="Calculadora y optimizador PvE de Pokémon GO para Incursiones, Mega Raids, Dinamax y Gigamax con caja persistente, amigos fijos, PC 100% IV y costes reales." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <title>PokéRaid &amp; Max Optimizer | Calculadora PvE, Dinamax y Gigamax</title>
+
+  <!-- Preconexión a Sprites y Fuentes para carga instantánea en móvil -->
+  <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 
   <!-- TailwindCSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -64,7 +74,7 @@
               POKÉRAID <span class="text-pink-500">&amp; MAX</span>
             </h1>
             <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-widest bg-pink-500/20 text-pink-300 border border-pink-500/40">
-              v2.7 CO-OP &amp; FRIENDS
+              v3.0 PRO &amp; OFFLINE
             </span>
           </div>
           <p class="text-[11px] sm:text-xs text-slate-400 truncate">
@@ -346,6 +356,17 @@
                     <span class="block text-[10px] uppercase text-slate-400">Máx Sala</span>
                     <strong id="boss-maxlobby-display" class="font-mono text-xs sm:text-sm text-amber-300">4 Jug.</strong>
                   </div>
+                </div>
+
+                <!-- Tabla de PC de Captura (100% IV Hundo y Rango) -->
+                <div id="boss-catch-cp-panel" class="p-2.5 rounded-lg bg-gradient-to-r from-slate-900 via-cyan-950/30 to-slate-900 border border-cyan-500/30 space-y-1.5">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                      <span>🎯 PC de Captura (100% IV Hundo)</span>
+                    </span>
+                    <span id="boss-catch-species-note" class="text-[10px] font-mono text-slate-400"></span>
+                  </div>
+                  <div id="boss-catch-cp-grid" class="grid grid-cols-2 gap-2 text-xs font-mono"></div>
                 </div>
 
                 <div>
@@ -772,6 +793,26 @@
                   Seleccionados automáticamente de tu colección personal.
                 </p>
               </div>
+
+              <!-- Botones rápidos de Cadena de Búsqueda para pegar dentro de Pokémon GO -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  id="btn-copy-pogo-team-search"
+                  type="button"
+                  title="Copia los números Pokédex de tu equipo ideal para pegarlos en el buscador de la sala en Pokémon GO"
+                  class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/40 active:scale-95 transition cursor-pointer"
+                >
+                  🔎 Cadena Equipo PoGO
+                </button>
+                <button
+                  id="btn-copy-pogo-counters-search"
+                  type="button"
+                  title="Copia un filtro de tipos eficaces (@1,@2) para buscar más counters directamente dentro de Pokémon GO"
+                  class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition cursor-pointer"
+                >
+                  ⚡ Filtro Counters PoGO
+                </button>
+              </div>
             </div>
 
             <!-- Banner Explicativo de Estrategia Max -->
@@ -792,6 +833,11 @@
           <!-- NUEVO: ASESOR DE MEJORA DE TU CAJA (QUÉ LLEVAR, QUÉ SUBIR DE NIVEL O CAMBIAR ATAQUES) -->
           <div id="box-upgrade-advisor-panel" class="bg-slate-900/95 border border-cyan-500/30 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4">
             <!-- Se rellena dinámicamente con recomendaciones de Power-Up, MT y Nivel Max -->
+          </div>
+
+          <!-- NUEVO: RANKING GLOBAL DE MEJORES COUNTERS DEL JUEGO CONTRA ESTE JEFE -->
+          <div id="global-meta-counters-panel" class="bg-slate-900/95 border border-pink-500/30 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4">
+            <!-- Se rellena dinámicamente con los mejores counters globales de Pokémon GO frente al jefe actual -->
           </div>
 
         </div>
@@ -1207,6 +1253,9 @@
                 <button type="button" data-box-tag="max" class="box-tag-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-950 text-slate-400 border border-slate-800 hover:text-pink-300 shrink-0">
                   🌀 Max
                 </button>
+                <button type="button" data-box-tag="mega" class="box-tag-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-950 text-slate-400 border border-slate-800 hover:text-amber-300 shrink-0">
+                  🧬 Megas
+                </button>
                 <button type="button" data-box-tag="shadow" class="box-tag-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-950 text-slate-400 border border-slate-800 hover:text-purple-300 shrink-0">
                   🟣 Oscuros
                 </button>
@@ -1406,8 +1455,8 @@
   <!-- FOOTER -->
   <footer class="border-t border-slate-800/80 bg-slate-950/90 py-4 mt-8">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-      <span>PokéRaid &amp; Max Optimizer · Equipos Compartidos &amp; Co-op Fijo</span>
-      <span class="font-mono text-emerald-400">v2.7 · Amigos Fijos &amp; Plantillas Rápidas</span>
+      <span>PokéRaid &amp; Max Optimizer · Raids, Megas, Dinamax &amp; Gigamax · Modo Offline PWA</span>
+      <span class="font-mono text-emerald-400">v3.0 · PC 100% IV, Costes Reales &amp; Cadenas PoGO</span>
     </div>
   </footer>
 

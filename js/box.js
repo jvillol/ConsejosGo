@@ -148,9 +148,92 @@
     return global.POKE_DB;
   }
 
+  let _speciesMapCache = null;
+  let _speciesMapCount = 0;
+
   function getSpeciesById(pokemonId) {
     const db = getDB();
-    return db.pokemon.find((p) => p.id === pokemonId) || null;
+    if (!_speciesMapCache || _speciesMapCount !== db.pokemon.length) {
+      _speciesMapCache = new Map();
+      for (const p of db.pokemon) {
+        _speciesMapCache.set(p.id, p);
+      }
+      _speciesMapCount = db.pokemon.length;
+    }
+    return _speciesMapCache.get(pokemonId) || null;
+  }
+
+  function getCatchCPRange(species) {
+    if (!species) {
+      return { lv20Min: 10, lv20Max: 10, lv25Min: 10, lv25Max: 10 };
+    }
+    return {
+      lv20Min: calculateCP(species, 10, 10, 10, 20),
+      lv20Max: calculateCP(species, 15, 15, 15, 20),
+      lv25Min: calculateCP(species, 10, 10, 10, 25),
+      lv25Max: calculateCP(species, 15, 15, 15, 25)
+    };
+  }
+
+  function estimatePowerUpCost(fromLevel, toLevel, isShadow = false) {
+    const start = Math.max(1, Math.round((Number(fromLevel) || 20) * 2) / 2);
+    const end = Math.min(50, Math.round((Number(toLevel) || 40) * 2) / 2);
+    if (end <= start) {
+      return { stardust: 0, candy: 0, candyXL: 0 };
+    }
+
+    let stardust = 0;
+    let candy = 0;
+    let candyXL = 0;
+
+    for (let lvl = start; lvl < end - 0.001; lvl = Math.round((lvl + 0.5) * 10) / 10) {
+      let stepDust = 0;
+      let stepCandy = 0;
+      let stepXL = 0;
+
+      if (lvl < 3) { stepDust = 200; stepCandy = 1; }
+      else if (lvl < 5) { stepDust = 400; stepCandy = 1; }
+      else if (lvl < 7) { stepDust = 600; stepCandy = 1; }
+      else if (lvl < 9) { stepDust = 800; stepCandy = 1; }
+      else if (lvl < 11) { stepDust = 1000; stepCandy = 1; }
+      else if (lvl < 13) { stepDust = 1300; stepCandy = 2; }
+      else if (lvl < 15) { stepDust = 1600; stepCandy = 2; }
+      else if (lvl < 17) { stepDust = 1900; stepCandy = 2; }
+      else if (lvl < 19) { stepDust = 2200; stepCandy = 2; }
+      else if (lvl < 21) { stepDust = 2500; stepCandy = 2; }
+      else if (lvl < 23) { stepDust = 3000; stepCandy = 3; }
+      else if (lvl < 25) { stepDust = 3500; stepCandy = 3; }
+      else if (lvl < 26) { stepDust = 4000; stepCandy = 3; }
+      else if (lvl < 27) { stepDust = 4000; stepCandy = 4; }
+      else if (lvl < 29) { stepDust = 4500; stepCandy = 4; }
+      else if (lvl < 31) { stepDust = 5000; stepCandy = 4; }
+      else if (lvl < 33) { stepDust = 6000; stepCandy = 6; }
+      else if (lvl < 35) { stepDust = 7000; stepCandy = 8; }
+      else if (lvl < 37) { stepDust = 8000; stepCandy = 10; }
+      else if (lvl < 39) { stepDust = 9000; stepCandy = 12; }
+      else if (lvl < 40) { stepDust = 10000; stepCandy = 15; }
+      else if (lvl < 41) { stepDust = 10000; stepXL = isShadow ? 12 : 10; }
+      else if (lvl < 42) { stepDust = 11000; stepXL = isShadow ? 12 : 10; }
+      else if (lvl < 43) { stepDust = 11000; stepXL = isShadow ? 15 : 12; }
+      else if (lvl < 44) { stepDust = 12000; stepXL = isShadow ? 15 : 12; }
+      else if (lvl < 45) { stepDust = 12000; stepXL = isShadow ? 18 : 15; }
+      else if (lvl < 46) { stepDust = 13000; stepXL = isShadow ? 18 : 15; }
+      else if (lvl < 47) { stepDust = 13000; stepXL = isShadow ? 21 : 17; }
+      else if (lvl < 48) { stepDust = 14000; stepXL = isShadow ? 21 : 17; }
+      else if (lvl < 49) { stepDust = 14000; stepXL = isShadow ? 24 : 20; }
+      else { stepDust = 15000; stepXL = isShadow ? 24 : 20; }
+
+      if (isShadow) {
+        stepDust = Math.round(stepDust * 1.2);
+        if (stepCandy > 0) stepCandy = Math.ceil(stepCandy * 1.2);
+      }
+
+      stardust += stepDust;
+      candy += stepCandy;
+      candyXL += stepXL;
+    }
+
+    return { stardust, candy, candyXL };
   }
 
   function getCPMForLevel(level) {
@@ -476,6 +559,27 @@
   }
 
   // ==========================================================================
+  // CACHÉ EN MEMORIA AUTO-SINCRONIZADA (Evita JSON.parse + enrich repetitivos)
+  // ==========================================================================
+  let _cachedRawBoxStr = null;
+  let _cachedEnrichedBox = [];
+
+  function getCachedEnrichedBox() {
+    try {
+      const currentRawStr = global.localStorage.getItem(STORAGE_KEY_BOX);
+      if (currentRawStr !== null && currentRawStr === _cachedRawBoxStr) {
+        return _cachedEnrichedBox;
+      }
+      const rawList = loadRawBox();
+      _cachedRawBoxStr = global.localStorage.getItem(STORAGE_KEY_BOX);
+      _cachedEnrichedBox = rawList.map(enrichBoxPokemon).filter(Boolean);
+      return _cachedEnrichedBox;
+    } catch (_) {
+      return loadRawBox().map(enrichBoxPokemon).filter(Boolean);
+    }
+  }
+
+  // ==========================================================================
   // API PÚBLICA DE PokeBoxManager
   // ==========================================================================
   const PokeBoxManager = {
@@ -487,16 +591,14 @@
      * Si es un ID de amigo, los del amigo. Si es 'all', todos.
      */
     getAll(targetOwner = "all") {
-      const rawList = loadRawBox();
-      const enriched = rawList.map(enrichBoxPokemon).filter(Boolean);
+      const enriched = getCachedEnrichedBox();
       if (targetOwner === "all") return enriched;
       return enriched.filter((item) => (item.ownerId || "me") === targetOwner);
     },
 
     getByUid(uid) {
-      const rawList = loadRawBox();
-      const raw = rawList.find((item) => item.uid === uid);
-      return raw ? enrichBoxPokemon(raw) : null;
+      const enriched = getCachedEnrichedBox();
+      return enriched.find((item) => item.uid === uid) || null;
     },
 
     add(entryData) {
@@ -525,7 +627,7 @@
         );
         level = estimated.level;
         levelPreset = estimated.presetId;
-      } else {
+      } else if (!entryData.level) {
         const presetObj = db.levelPresets.find((p) => p.id === levelPreset);
         if (presetObj) level = presetObj.level;
       }
@@ -582,7 +684,7 @@
         );
         level = estimated.level;
         levelPreset = estimated.presetId;
-      } else {
+      } else if (!updatedData.level) {
         const presetObj = db.levelPresets.find((p) => p.id === levelPreset);
         if (presetObj) level = presetObj.level;
       }
@@ -622,6 +724,21 @@
       const filtered = rawList.filter((item) => item.uid !== uid);
       saveRawBox(filtered);
       return filtered.length;
+    },
+
+    duplicate(uid) {
+      const rawList = loadRawBox();
+      const source = rawList.find((item) => item.uid === uid);
+      if (!source) return null;
+      const copyUid = `pkmn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const cloned = {
+        ...source,
+        uid: copyUid,
+        nickname: `${source.nickname} #2`
+      };
+      rawList.unshift(cloned);
+      saveRawBox(rawList);
+      return enrichBoxPokemon(cloned);
     },
 
     clearAll(targetOwner = "me") {
@@ -822,6 +939,8 @@
     },
 
     calculateCP,
+    getCatchCPRange,
+    estimatePowerUpCost,
     estimateLevelFromCP,
     getCPMForLevel,
     getSpeciesById,

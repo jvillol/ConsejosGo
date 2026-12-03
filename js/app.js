@@ -41,6 +41,53 @@
       .trim();
   }
 
+  function debounce(fn, waitMs = 90) {
+    let timer = null;
+    return function (...args) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => fn.apply(this, args), waitMs);
+    };
+  }
+
+  function copyTextToClipboard(text, successMsg) {
+    if (!text) {
+      showNotification("⚠️ Aún no hay datos disponibles para copiar.", "warning");
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => showNotification(successMsg, "info"),
+        () => showNotification("⚠️ No se pudo copiar automáticamente.", "warning")
+      );
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showNotification(successMsg, "info");
+      } catch (_) {
+        showNotification("⚠️ Tu navegador bloqueó la copia automática.", "warning");
+      }
+      document.body.removeChild(ta);
+    }
+  }
+
+  function loadSpeciesIntoBoxForm(speciesId) {
+    resetBoxForm();
+    const speciesSelect = document.getElementById("select-box-species");
+    if (speciesSelect) {
+      speciesSelect.value = speciesId;
+      speciesSelect.dispatchEvent(new Event("change"));
+    }
+    switchTab("tab-box");
+    const formEl = document.getElementById("pokemon-box-form");
+    if (formEl) formEl.scrollIntoView({ behavior: "smooth" });
+  }
+
   function renderTypeBadge(typeKey, extraClasses = "") {
     const db = global.POKE_DB;
     const tm = db.typeMeta[typeKey] || db.typeMeta.normal;
@@ -544,18 +591,20 @@
       const tokens = q.split(/\s+/).filter(Boolean);
       return db.pokemon.filter((p) => {
         if (p.bossOnly) return false;
-        const typeNames = p.types.map((t) => db.typeMeta[t].name).join(" ");
-        const formTags = p.isMega
-          ? "mega"
-          : p.maxCapable
-          ? p.maxForm === "gigantamax"
-            ? "gigamax gmax"
-            : "dinamax dmax"
-          : "";
-        const haystack = normalizeSearchText(
-          `${p.name} ${p.dex} #${p.dex} ${typeNames} ${formTags} ${p.roleTag || ""}`
-        );
-        return tokens.every((tok) => haystack.includes(tok));
+        if (!p._boxSearchKey) {
+          const typeNames = p.types.map((t) => db.typeMeta[t].name).join(" ");
+          const formTags = p.isMega
+            ? "mega"
+            : p.maxCapable
+            ? p.maxForm === "gigantamax"
+              ? "gigamax gmax"
+              : "dinamax dmax"
+            : "";
+          p._boxSearchKey = normalizeSearchText(
+            `${p.name} ${p.dex} #${p.dex} ${typeNames} ${formTags} ${p.roleTag || ""}`
+          );
+        }
+        return tokens.every((tok) => p._boxSearchKey.includes(tok));
       });
     }
 
@@ -890,10 +939,11 @@
       runOptimizerCalculation();
     });
 
+    const debouncedRenderBox = debounce(() => renderMyBoxCards(), 90);
     filterBoxInput.addEventListener("input", (e) => {
       state.boxFilterQuery = e.target.value;
       clearBoxFilterBtn.classList.toggle("hidden", !state.boxFilterQuery);
-      renderMyBoxCards();
+      debouncedRenderBox();
     });
 
     clearBoxFilterBtn.addEventListener("click", () => {
@@ -1138,6 +1188,9 @@
       if (state.boxFilterTag === "max" && (!item.maxMoveInfo || !item.maxMoveInfo.isMaxCapable)) {
         return false;
       }
+      if (state.boxFilterTag === "mega" && !item.species.isMega) {
+        return false;
+      }
       if (state.boxFilterTag === "shadow" && !item.isShadow) {
         return false;
       }
@@ -1264,7 +1317,7 @@
               <div class="flex items-start justify-between gap-2.5">
                 <div class="flex items-center gap-3 min-w-0">
                   <div class="w-12 h-12 rounded-xl bg-slate-900 border border-slate-800 p-0.5 shrink-0 flex items-center justify-center overflow-hidden">
-                    <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${item.species.dex}.png" alt="${item.species.name}" class="w-full h-full object-contain filter drop-shadow" onerror="this.style.display='none'" />
+                    <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${item.species.dex}.png" alt="${item.species.name}" loading="lazy" decoding="async" class="w-full h-full object-contain filter drop-shadow" onerror="this.style.display='none'" />
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
@@ -1305,13 +1358,22 @@
               ${maxBadge}
             </div>
 
-            <!-- Botones Editar y Borrar -->
-            <div class="mt-3.5 pt-2.5 border-t border-slate-800/80 flex items-center justify-end gap-2">
+            <!-- Botones Duplicar, Editar y Borrar -->
+            <div class="mt-3.5 pt-2.5 border-t border-slate-800/80 flex items-center justify-end gap-1.5 flex-wrap">
+              <button
+                type="button"
+                data-action="duplicate-box"
+                data-uid="${item.uid}"
+                title="Crear una copia idéntica de este Pokémon en un clic"
+                class="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-indigo-600/30 text-indigo-300 border border-slate-700 hover:border-indigo-500/50 transition cursor-pointer"
+              >
+                📄 Duplicar
+              </button>
               <button
                 type="button"
                 data-action="edit-box"
                 data-uid="${item.uid}"
-                class="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-cyan-600/30 text-cyan-300 border border-slate-700 hover:border-cyan-500/50 transition"
+                class="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-cyan-600/30 text-cyan-300 border border-slate-700 hover:border-cyan-500/50 transition cursor-pointer"
               >
                 ✏️ Editar
               </button>
@@ -1319,7 +1381,7 @@
                 type="button"
                 data-action="delete-box"
                 data-uid="${item.uid}"
-                class="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-rose-600/30 text-rose-300 border border-slate-700 hover:border-rose-500/50 transition"
+                class="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-rose-600/30 text-rose-300 border border-slate-700 hover:border-rose-500/50 transition cursor-pointer"
               >
                 🗑️ Borrar
               </button>
@@ -1329,20 +1391,31 @@
       })
       .join("");
 
-    grid.querySelectorAll("[data-action='edit-box']").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        loadPokemonIntoEditForm(btn.getAttribute("data-uid"));
-      });
-    });
+    if (!grid._delegatedBound) {
+      grid._delegatedBound = true;
+      grid.addEventListener("click", (e) => {
+        const actionBtn = e.target.closest("[data-action]");
+        if (!actionBtn) return;
+        const action = actionBtn.getAttribute("data-action");
+        const uid = actionBtn.getAttribute("data-uid");
+        if (!uid) return;
 
-    grid.querySelectorAll("[data-action='delete-box']").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const uid = btn.getAttribute("data-uid");
-        global.PokeBoxManager.remove(uid);
-        renderMyBoxCards();
-        runOptimizerCalculation();
+        if (action === "edit-box") {
+          loadPokemonIntoEditForm(uid);
+        } else if (action === "duplicate-box") {
+          const dup = global.PokeBoxManager.duplicate(uid);
+          if (dup) {
+            renderMyBoxCards();
+            runOptimizerCalculation();
+            showNotification(`📄 Duplicado creado: ${dup.nickname} (PC ${dup.cp})`, "info");
+          }
+        } else if (action === "delete-box") {
+          global.PokeBoxManager.remove(uid);
+          renderMyBoxCards();
+          runOptimizerCalculation();
+        }
       });
-    });
+    }
   }
 
   // ==========================================================================
@@ -1522,7 +1595,9 @@
       if (!boss) return;
 
       state.selectedBossId = boss.id;
-      populateBossSelectOptions(bossCandidates);
+      if (bossSelect.options.length !== bossCandidates.length) {
+        populateBossSelectOptions(bossCandidates);
+      }
       bossSelect.value = boss.id;
 
       // Actualizar tarjeta visual de Jefe Seleccionado
@@ -1901,6 +1976,7 @@
       }
     });
 
+    global.selectOptimizerBossById = selectBossById;
     populateBossSelectOptions(bossCandidates);
     renderBossQuickChips();
     syncModifierControlsUI();
@@ -1920,20 +1996,54 @@
                 )
                 .join("\n")
             : "Sin Pokémon en tu caja personal.";
+        const catchLine =
+          plan.bossProfile.catchCP && plan.bossProfile.catchCP.isCatchable
+            ? plan.bossProfile.catchCP.allowsWeatherBoostCatch
+              ? `🎯 100% IV Captura: PC ${plan.bossProfile.catchCP.lv20Max} (Nv.20) / PC ${plan.bossProfile.catchCP.lv25Max} (Nv.25 Clima)`
+              : `🎯 100% IV Captura Max: PC ${plan.bossProfile.catchCP.lv20Max} (Nv.20 fijo)`
+            : "";
         const summary = [
           `⚔️ ${plan.bossProfile.species.name} (${plan.battleMode.shortName || plan.battleMode.name})`,
           `📊 Cobertura actual: ${plan.personalMetrics.combinedGroupPct}% (${plan.personalMetrics.teamDPS} DPS propio · TDO ${plan.personalMetrics.teamTDO})`,
+          catchLine,
           `🎯 ${plan.directRecommendation}`,
           `🛡️ Equipo ideal:\n${teamLines}`
-        ].join("\n");
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(summary).then(
-            () => showNotification("📋 Plan de combate copiado al portapapeles.", "info"),
-            () => showNotification("⚠️ No se pudo copiar automáticamente.", "warning")
+        ]
+          .filter(Boolean)
+          .join("\n");
+        copyTextToClipboard(summary, "📋 Plan de combate + PC 100% copiados al portapapeles.");
+      });
+    }
+
+    const copyTeamPogoBtn = document.getElementById("btn-copy-pogo-team-search");
+    if (copyTeamPogoBtn) {
+      copyTeamPogoBtn.addEventListener("click", () => {
+        const plan = state.lastBattlePlan;
+        const searchStr = plan && plan.pogoSearchStrings ? plan.pogoSearchStrings.myTeamSearch : "";
+        if (!searchStr) {
+          showNotification(
+            "⚠️ Añade primero Pokémon a tu Caja para generar la cadena de tu equipo.",
+            "warning"
           );
-        } else {
-          showNotification("⚠️ Tu navegador no permite copiar al portapapeles aquí.", "warning");
+          return;
         }
+        copyTextToClipboard(
+          searchStr,
+          `🔎 Cadena de tu equipo copiada (${searchStr}) — pégala en Pokémon GO.`
+        );
+      });
+    }
+
+    const copyCountersPogoBtn = document.getElementById("btn-copy-pogo-counters-search");
+    if (copyCountersPogoBtn) {
+      copyCountersPogoBtn.addEventListener("click", () => {
+        const plan = state.lastBattlePlan;
+        const searchStr =
+          plan && plan.pogoSearchStrings ? plan.pogoSearchStrings.counterTypesSearch : "";
+        copyTextToClipboard(
+          searchStr,
+          `⚡ Filtro de counters copiado (${searchStr}) — pégalo en el buscador de Pokémon GO.`
+        );
       });
     }
   }
@@ -2112,6 +2222,53 @@
           </span>`
       )
       .join("");
+
+    // Renderizar tabla de PC de captura 100% IV (Hundo) y suelo 10/10/10
+    const catchPanel = document.getElementById("boss-catch-cp-panel");
+    const catchGrid = document.getElementById("boss-catch-cp-grid");
+    const catchNote = document.getElementById("boss-catch-species-note");
+    if (catchPanel && catchGrid && bossProfile.catchCP) {
+      const c = bossProfile.catchCP;
+      if (!c.isCatchable) {
+        catchNote.textContent = "Solo Jefe Especial";
+        catchGrid.innerHTML = `
+          <div class="col-span-2 text-[11px] text-slate-400">
+            Forma exclusiva de combate (recompensa caramelos de la especie base).
+          </div>
+        `;
+      } else {
+        catchNote.textContent =
+          bossProfile.species.isMega || bossProfile.species.id.includes("_primal")
+            ? `Capturas a ${c.catchSpeciesName}`
+            : `Rango 10/10/10 – 15/15/15`;
+
+        if (c.allowsWeatherBoostCatch) {
+          catchGrid.innerHTML = `
+            <div class="p-1.5 rounded bg-slate-950/90 border border-slate-800">
+              <span class="block text-[10px] text-slate-400">Sin Clima (Nv. 20)</span>
+              <strong class="text-cyan-300 text-xs sm:text-sm">⭐ ${c.lv20Max} PC</strong>
+              <span class="block text-[10px] text-slate-500">${c.lv20Min} – ${c.lv20Max}</span>
+            </div>
+            <div class="p-1.5 rounded bg-slate-950/90 border border-amber-500/30">
+              <span class="block text-[10px] text-amber-300">⛅ Con Clima (Nv. 25)</span>
+              <strong class="text-amber-300 text-xs sm:text-sm">⭐ ${c.lv25Max} PC</strong>
+              <span class="block text-[10px] text-slate-500">${c.lv25Min} – ${c.lv25Max}</span>
+            </div>
+          `;
+        } else {
+          catchGrid.innerHTML = `
+            <div class="p-1.5 rounded bg-slate-950/90 border border-pink-500/40">
+              <span class="block text-[10px] text-pink-300">Captura Max (Nv. 20 fijo)</span>
+              <strong class="text-amber-300 text-xs sm:text-sm">⭐ ${c.lv20Max} PC</strong>
+              <span class="block text-[10px] text-slate-500">${c.lv20Min} – ${c.lv20Max}</span>
+            </div>
+            <div class="p-1.5 rounded bg-slate-950/90 border border-slate-800 flex flex-col justify-center">
+              <span class="text-[10px] text-slate-400 leading-tight">En Nodos Dinamax/Gigamax la captura es siempre Nv. 20 (sin bonus de clima).</span>
+            </div>
+          `;
+        }
+      }
+    }
   }
 
   function renderCalculationResults(plan) {
@@ -2498,6 +2655,7 @@
     // NUEVO: ASESOR DE MEJORA DE TU CAJA (QUÉ SUBIR DE NIVEL, QUÉ MT USAR Y QUÉ MEJORAR)
     // =========================================================================
     renderBoxUpgradeAdvisor(boxUpgradeAdvice, bossProfile, battleMode);
+    renderGlobalMetaCounters(plan);
   }
 
   function renderBoxUpgradeAdvisor(advice, bossProfile, battleMode) {
@@ -2589,6 +2747,18 @@
                       <span class="text-slate-400">Ganancia Aguante:</span>
                       <span class="text-pink-300">+${p.tdoGain} TDO (+${p.survivalGainSec}s vivo · +${p.extraBossPct}% jefe)</span>
                     </div>
+                    ${
+                      p.cost && p.cost.stardust > 0
+                        ? `<div class="flex items-center justify-between pt-1 border-t border-slate-800/80">
+                            <span class="text-slate-400">Coste aprox.:</span>
+                            <span class="text-amber-300 font-bold">✨ ${p.cost.stardust.toLocaleString()} Polvo · ${
+                            p.cost.candy > 0 ? `${p.cost.candy} Caram.` : ""
+                          }${p.cost.candy > 0 && p.cost.candyXL > 0 ? " + " : ""}${
+                            p.cost.candyXL > 0 ? `${p.cost.candyXL} XL` : ""
+                          }</span>
+                          </div>`
+                        : ""
+                    }
                   </div>
                 </div>
 
@@ -2639,6 +2809,9 @@
                   <div class="mt-2 p-2 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono space-y-0.5">
                     <div class="text-slate-400">Actual: <span class="text-rose-300">${m.currentFastName} / ${m.currentChargedName}</span> (${m.oldDPS}/s)</div>
                     <div class="text-slate-300">Ideal: <strong class="text-emerald-300">${m.recommendedFastName} / ${m.recommendedChargedName}</strong> (${m.newDPS}/s)</div>
+                    <div class="pt-0.5 ${m.requiresEliteTM ? "text-amber-300 font-bold" : "text-cyan-300"}">
+                      ${m.requiresEliteTM ? "⚠️ Requiere MT Élite (Ataque de Evento/Legado ✨)" : "✅ Se consigue con MT Normal"}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -2684,6 +2857,11 @@
                   <p class="text-[11px] font-mono text-slate-300 mt-1.5">
                     Daño por Fase Max: <span class="text-slate-400">${mx.oldBurst}</span> ➔ <strong class="text-pink-300">${mx.newBurst} dmg (+${mx.burstGain} dmg / +${mx.dpsGain}/s)</strong>
                   </p>
+                  ${
+                    mx.maxParticleCost
+                      ? `<p class="text-[10px] font-mono text-cyan-300 mt-1">⚡ Coste aprox.: ~${mx.maxParticleCost.toLocaleString()} Partículas Max + Caramelos</p>`
+                      : ""
+                  }
                 </div>
                 <button
                   type="button"
@@ -2786,6 +2964,174 @@
     });
   }
 
+  function renderGlobalMetaCounters(plan) {
+    const panel = document.getElementById("global-meta-counters-panel");
+    if (!panel || !plan || !plan.globalMetaCounters) return;
+
+    const meta = plan.globalMetaCounters;
+    const bossName = plan.bossProfile.species.name;
+    const myBox = global.PokeBoxManager.getAll("me");
+    const ownedSpeciesIds = new Set(myBox.map((b) => b.species.id));
+    const ownedDexNumbers = new Set(myBox.map((b) => b.species.dex));
+
+    if (meta.modeCategory === "max") {
+      const attackersHtml = (meta.topMaxAttackers || [])
+        .map((c, idx) => {
+          const owned = ownedSpeciesIds.has(c.speciesId);
+          return `
+            <div class="p-3 rounded-xl bg-slate-950/90 border ${
+              owned ? "border-emerald-500/40" : "border-pink-500/30"
+            } flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="font-display text-xs font-extrabold text-pink-400 w-5 shrink-0">#${idx + 1}</span>
+                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${c.dex}.png" alt="${c.name}" loading="lazy" decoding="async" class="w-9 h-9 object-contain shrink-0" onerror="this.style.display='none'" />
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <strong class="text-xs sm:text-sm text-white truncate">${c.name}</strong>
+                    ${
+                      owned
+                        ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">✓ En tu Caja</span>`
+                        : ""
+                    }
+                  </div>
+                  <p class="text-[11px] font-mono text-slate-400 truncate">
+                    🌀 ${c.moveName} · <strong class="text-pink-300">${c.burstDamage.toLocaleString()} dmg/fase</strong> (${c.dps}/s)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-add-meta-species="${c.speciesId}"
+                class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-pink-500/20 hover:bg-pink-500/35 text-pink-200 border border-pink-500/40 shrink-0 transition cursor-pointer"
+              >
+                ➕ Caja
+              </button>
+            </div>
+          `;
+        })
+        .join("");
+
+      const tanksHtml = (meta.topMaxTanks || [])
+        .map((t, idx) => {
+          const owned = ownedSpeciesIds.has(t.speciesId);
+          return `
+            <div class="p-3 rounded-xl bg-slate-950/90 border ${
+              owned ? "border-emerald-500/40" : "border-cyan-500/30"
+            } flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="font-display text-xs font-extrabold text-cyan-400 w-5 shrink-0">#${idx + 1}</span>
+                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${t.dex}.png" alt="${t.name}" loading="lazy" decoding="async" class="w-9 h-9 object-contain shrink-0" onerror="this.style.display='none'" />
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <strong class="text-xs sm:text-sm text-white truncate">${t.name}</strong>
+                    ${
+                      owned
+                        ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">✓ En tu Caja</span>`
+                        : ""
+                    }
+                  </div>
+                  <p class="text-[11px] font-mono text-slate-400 truncate">
+                    🛡️ ${t.fastName} (${t.fastSec}s) · Aguanta ~${t.survivalSec}s
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-add-meta-species="${t.speciesId}"
+                class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-500/40 shrink-0 transition cursor-pointer"
+              >
+                ➕ Caja
+              </button>
+            </div>
+          `;
+        })
+        .join("");
+
+      panel.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <span class="text-[10px] font-mono uppercase tracking-widest text-pink-400 font-bold block">
+              Referencia Meta de Pokémon GO (Nv. 40 · Max Nv. 3)
+            </span>
+            <h2 class="font-display text-sm sm:text-lg font-extrabold text-white mt-0.5">
+              🌟 Mejores Counters del Juego contra ${bossName} (¿Qué buscar o añadir?)
+            </h2>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-pink-300">⚔️ Top Rematadores Fase Max</h3>
+            ${attackersHtml}
+          </div>
+          <div class="space-y-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-cyan-300">🛡️ Top Tanques / Cargadores (0.5s)</h3>
+            ${tanksHtml}
+          </div>
+        </div>
+      `;
+    } else {
+      const countersHtml = (meta.topRaidCounters || [])
+        .map((c, idx) => {
+          const owned = ownedSpeciesIds.has(c.speciesId) || ownedDexNumbers.has(c.dex);
+          return `
+            <div class="p-3 rounded-xl bg-slate-950/90 border ${
+              owned ? "border-emerald-500/40" : "border-slate-800"
+            } flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="font-display text-xs font-extrabold text-cyan-400 w-5 shrink-0">#${idx + 1}</span>
+                <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${c.dex}.png" alt="${c.name}" loading="lazy" decoding="async" class="w-9 h-9 object-contain shrink-0" onerror="this.style.display='none'" />
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <strong class="text-xs sm:text-sm text-white truncate">${c.name}</strong>
+                    ${c.isShadow ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/25 text-purple-200 border border-purple-400/40">🟣 Oscuro</span>` : ""}
+                    ${c.isMega ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">🧬 Mega</span>` : ""}
+                    ${owned ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">✓ En tu Caja</span>` : ""}
+                  </div>
+                  <p class="text-[11px] font-mono text-slate-400 truncate">
+                    ${c.fastName} + ${c.chargedName} · <strong class="text-cyan-300">${c.dps}/s</strong> (TDO ${c.tdo})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-add-meta-species="${c.speciesId}"
+                class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-500/40 shrink-0 transition cursor-pointer"
+              >
+                ➕ Caja
+              </button>
+            </div>
+          `;
+        })
+        .join("");
+
+      panel.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <span class="text-[10px] font-mono uppercase tracking-widest text-pink-400 font-bold block">
+              Referencia Meta de Pokémon GO (Simulados a Nv. 40 · 15/15/15)
+            </span>
+            <h2 class="font-display text-sm sm:text-lg font-extrabold text-white mt-0.5">
+              🌟 Top 6 Mejores Counters del Juego contra ${bossName}
+            </h2>
+          </div>
+          <span class="text-[11px] text-slate-400">Pulsa ➕ Caja si tienes alguno para añadirlo</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          ${countersHtml}
+        </div>
+      `;
+    }
+
+    if (!panel._metaDelegated) {
+      panel._metaDelegated = true;
+      panel.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-add-meta-species]");
+        if (!btn) return;
+        loadSpeciesIntoBoxForm(btn.getAttribute("data-add-meta-species"));
+      });
+    }
+  }
+
   // ==========================================================================
   // CATÁLOGO POKÉDEX META CON ACCIÓN RÁPIDA (VISTA 3)
   // ==========================================================================
@@ -2793,12 +3139,13 @@
     const searchInput = document.getElementById("input-pokedex-search");
     const clearBtn = document.getElementById("btn-clear-pokedex-search");
     const filterBtns = document.querySelectorAll(".dex-filter-btn");
+    const debouncedDexRender = debounce(() => renderPokedexCatalog(), 90);
 
     if (searchInput) {
       searchInput.addEventListener("input", (e) => {
         state.dexFilterQuery = e.target.value;
         clearBtn.classList.toggle("hidden", !state.dexFilterQuery);
-        renderPokedexCatalog();
+        debouncedDexRender();
       });
     }
 
@@ -2850,15 +3197,17 @@
       }
 
       if (!q) return true;
-      const typeNames = p.types.map((t) => db.typeMeta[t].name).join(" ");
-      const gmaxMoveName =
-        p.fixedGmaxMove && db.gmaxMoves[p.fixedGmaxMove]
-          ? db.gmaxMoves[p.fixedGmaxMove].name
-          : "";
-      const haystack = normalizeSearchText(
-        `${p.name} #${p.dex} ${typeNames} ${p.roleTag || ""} ${p.notes || ""} ${gmaxMoveName}`
-      );
-      return haystack.includes(q);
+      if (!p._dexSearchKey) {
+        const typeNames = p.types.map((t) => db.typeMeta[t].name).join(" ");
+        const gmaxMoveName =
+          p.fixedGmaxMove && db.gmaxMoves[p.fixedGmaxMove]
+            ? db.gmaxMoves[p.fixedGmaxMove].name
+            : "";
+        p._dexSearchKey = normalizeSearchText(
+          `${p.name} #${p.dex} ${typeNames} ${p.roleTag || ""} ${p.notes || ""} ${gmaxMoveName}`
+        );
+      }
+      return p._dexSearchKey.includes(q);
     });
 
     if (badgeTotal) {
@@ -2888,23 +3237,38 @@
           ? `<button
               type="button"
               data-quick-add-box="${p.id}"
-              class="mt-3 w-full py-1.5 px-3 rounded-lg text-xs font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition"
+              class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition cursor-pointer"
             >
-              ➕ Cargar en Formulario de Caja
+              ➕ A mi Caja
+            </button>`
+          : "";
+
+        const simBossBtn = p.isBossCandidate
+          ? `<button
+              type="button"
+              data-sim-as-boss="${p.id}"
+              class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold bg-pink-500/15 hover:bg-pink-500/25 text-pink-300 border border-pink-500/30 transition cursor-pointer"
+            >
+              ⚔️ Simular Jefe
             </button>`
           : "";
 
         return `
           <article class="p-4 rounded-xl bg-slate-950/90 border border-slate-800 hover:border-cyan-500/50 transition flex flex-col justify-between">
             <div>
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <span class="text-[11px] font-mono text-slate-400">#${p.dex}</span>
-                  <h3 class="text-sm font-extrabold text-white">${p.name}</h3>
+              <div class="flex items-start justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 p-0.5 shrink-0 flex items-center justify-center overflow-hidden">
+                    <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p.dex}.png" alt="${p.name}" loading="lazy" decoding="async" class="w-full h-full object-contain filter drop-shadow" onerror="this.style.display='none'" />
+                  </div>
+                  <div class="min-w-0">
+                    <span class="text-[11px] font-mono text-slate-400">#${p.dex}</span>
+                    <h3 class="text-sm font-extrabold text-white truncate">${p.name}</h3>
+                  </div>
                 </div>
-                <div class="flex gap-1">${typeBadges}</div>
+                <div class="flex flex-wrap justify-end gap-1 shrink-0">${typeBadges}</div>
               </div>
-              <p class="mt-1.5 text-[11px] font-semibold text-cyan-300">${p.roleTag || ""}</p>
+              <p class="mt-2 text-[11px] font-semibold text-cyan-300">${p.roleTag || ""}</p>
               <p class="mt-1 text-xs text-slate-400 leading-relaxed">${p.notes || ""}</p>
               ${gmaxInfo}
             </div>
@@ -2914,24 +3278,34 @@
                 <div><span class="text-[10px] text-slate-500 block">DEF</span><strong class="text-cyan-400">${p.baseStats.def}</strong></div>
                 <div><span class="text-[10px] text-slate-500 block">PS</span><strong class="text-emerald-400">${p.baseStats.sta}</strong></div>
               </div>
-              ${quickAddBtn}
+              <div class="mt-3 flex items-center gap-2">
+                ${quickAddBtn}
+                ${simBossBtn}
+              </div>
             </div>
           </article>
         `;
       })
       .join("");
 
-    catalogGrid.querySelectorAll("[data-quick-add-box]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const speciesId = btn.getAttribute("data-quick-add-box");
-        resetBoxForm();
-        const speciesSelect = document.getElementById("select-box-species");
-        speciesSelect.value = speciesId;
-        speciesSelect.dispatchEvent(new Event("change"));
-        switchTab("tab-box");
-        document.getElementById("pokemon-box-form").scrollIntoView({ behavior: "smooth" });
+    if (!catalogGrid._delegatedBound) {
+      catalogGrid._delegatedBound = true;
+      catalogGrid.addEventListener("click", (e) => {
+        const addBtn = e.target.closest("[data-quick-add-box]");
+        if (addBtn) {
+          loadSpeciesIntoBoxForm(addBtn.getAttribute("data-quick-add-box"));
+          return;
+        }
+        const bossBtn = e.target.closest("[data-sim-as-boss]");
+        if (bossBtn && typeof global.selectOptimizerBossById === "function") {
+          const bossId = bossBtn.getAttribute("data-sim-as-boss");
+          global.selectOptimizerBossById(bossId);
+          switchTab("tab-optimizer");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          showNotification("⚔️ Jefe cargado en el Optimizador.", "info");
+        }
       });
-    });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -2994,6 +3368,12 @@
           );
         }
       });
+    }
+    if (
+      "serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.protocol === "http:")
+    ) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
   });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,0 +1,19 @@
+{
+  "name": "PokéRaid & Max Optimizer",
+  "short_name": "ConsejosGo",
+  "description": "Optimizador PvE de Pokémon GO para Incursiones, Mega Raids, Dinamax y Gigamax con caja persistente y cálculos reales.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
